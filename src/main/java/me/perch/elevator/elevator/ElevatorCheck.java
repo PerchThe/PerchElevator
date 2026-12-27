@@ -41,14 +41,15 @@ public class ElevatorCheck {
       if (this.combinationData.getBotMaterial() == null
               || (SEMaterial.match(targetBottom.getBlock().getRelative(BlockFace.DOWN), false) == this.combinationData.getBotMaterial()
               && SEMaterial.match(targetBottom.getBlock().getRelative(BlockFace.DOWN), false).getData() == this.combinationData.getBotMaterial().getData())) {
-         SEMaterial topMatch = SEMaterial.match(targetTop.getBlock().getRelative(BlockFace.DOWN), false);
+         org.bukkit.block.Block topBlock = targetTop.getBlock().getRelative(BlockFace.DOWN);
+         SEMaterial topMatch = SEMaterial.match(topBlock, false);
          if (this.combinationData.getTopMaterial() == null
-                 && !Objects.equals(SEMaterial.SpecialType.of(topMatch), this.combinationData.getTopSpecialType())) {
+                 && !Objects.equals(SEMaterial.SpecialType.of(topBlock), this.combinationData.getTopSpecialType())) {
             return false;
          } else if (this.combinationData.getTopMaterial() != null
                  && this.type != ElevatorType.PLATE
-                 && !topMatch.isSpecialType(SEMaterial.SpecialType.TRAPDOOR)
-                 && topMatch.getData() != this.combinationData.getTopMaterial().getData()) {
+                 && SEMaterial.SpecialType.of(topBlock) != SEMaterial.SpecialType.TRAPDOOR
+                 && (topMatch == null || topMatch.getData() != this.combinationData.getTopMaterial().getData())) {
             return false;
          } else if (this.type == ElevatorType.BLOCK) {
             return Variables.getInstance().getIgnoreList() == null

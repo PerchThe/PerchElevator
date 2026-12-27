@@ -887,6 +887,15 @@ public enum SEMaterial {
          return null;
       }
 
+      public static SEMaterial.SpecialType of(Block block) {
+         if (block == null) return null;
+         String matName = block.getType().name();
+         for (SpecialType type : values()) {
+            if (matName.contains(type.getContainedString())) return type;
+         }
+         return null;
+      }
+
       public String getContainedString() {
          return this.containedString;
       }

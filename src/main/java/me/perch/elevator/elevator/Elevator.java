@@ -79,12 +79,15 @@ public class Elevator {
       }
 
       if (this.type != ElevatorType.PLATE) {
-         SEMaterial top = SEMaterial.match(targetTop.getBlock().getRelative(BlockFace.DOWN), false);
-         if (top.isSpecialType(SEMaterial.SpecialType.TRAPDOOR)) {
+         org.bukkit.block.Block topBlock = targetTop.getBlock().getRelative(BlockFace.DOWN);
+         if (SEMaterial.SpecialType.of(topBlock) == SEMaterial.SpecialType.TRAPDOOR) {
             return null;
          }
-         if (this.combinationData.getTopMaterial() != null && top.getData() != this.combinationData.getTopMaterial().getData()) {
-            return null;
+         if (this.combinationData.getTopMaterial() != null) {
+            SEMaterial top = SEMaterial.match(topBlock, false);
+            if (top == null || top.getData() != this.combinationData.getTopMaterial().getData()) {
+               return null;
+            }
          }
       }
 
