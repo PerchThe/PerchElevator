@@ -11,7 +11,11 @@ abstract class AbstractFile {
    private final YamlConfiguration config;
 
    AbstractFile(String name) {
-      this.file = new File((ElevatorPlugin.getPlugin(ElevatorPlugin.class)).getDataFolder(), name);
+      File dataFolder = (ElevatorPlugin.getPlugin(ElevatorPlugin.class)).getDataFolder();
+      if (!dataFolder.exists()) {
+         dataFolder.mkdirs();
+      }
+      this.file = new File(dataFolder, name);
       if (!this.file.exists()) {
          try {
             this.file.createNewFile();

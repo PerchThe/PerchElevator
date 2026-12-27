@@ -16,11 +16,12 @@ public class CommandPerchElevator {
     public LiteralCommandNode<CommandSourceStack> constructCommand() {
         return Commands.literal("perchelevator")
             .then(Commands.literal("reload")
-                .requires(source -> source.getSender().hasPermission("perchelevator.reload"))
+                .requires(source -> source.getSender().hasPermission("perchelevator.reload")
+                        || source.getSender().hasPermission("evergreenelevator.reload"))
                 .executes(ctx -> {
                     Variables.reload();
                     MessagesFile.reload();
-                    ctx.getSource().getSender().sendMessage("§aPerchElevator config reloaded.");
+                    ctx.getSource().getSender().sendMessage("§aEvergreenElevator config reloaded.");
                     return Command.SINGLE_SUCCESS;
                 })
             )
