@@ -67,7 +67,10 @@ public class Events implements Listener {
             Location toLoc = this.loc4Decimals(event.getTo());
 
             boolean specialBlock = Arrays.asList(0.8125D, 0.875D).contains(fromLoc.getY() - (double)fromLoc.getBlockY()) && fromLoc.getBlockX() == toLoc.getBlockX() && fromLoc.getBlockZ() == toLoc.getBlockZ();
-            boolean updateBossBar = fromLoc.getBlockX() != toLoc.getBlockX() || fromLoc.getBlockY() != toLoc.getBlockY() && Math.abs(fromLoc.getY() - toLoc.getY()) < 1.0D || fromLoc.getBlockZ() != toLoc.getBlockZ() && Variables.getInstance().isBossBarEnabled();
+            boolean movedBlock = fromLoc.getBlockX() != toLoc.getBlockX()
+                    || (fromLoc.getBlockY() != toLoc.getBlockY() && Math.abs(fromLoc.getY() - toLoc.getY()) < 1.0D)
+                    || fromLoc.getBlockZ() != toLoc.getBlockZ();
+            boolean updateBossBar = movedBlock && (Variables.getInstance().isBossBarEnabled() || Variables.getInstance().isAbEnabled());
 
             if ((worldList.contains(worldCurrent) || worldList.isEmpty()) && (!(toLoc.getY() <= fromLoc.getY()) || updateBossBar)) {
                 ElevatorType type = null;
@@ -116,11 +119,13 @@ public class Events implements Listener {
                         elevatorCheck.calculateFloors(toLoc);
                         int floors = elevatorCheck.getNumberOfFloors();
                         if (floors > 1) {
+                            int currentFloor = elevatorCheck.getCurrentFloor(toLoc.getBlockY());
                             playerData.getElevatorBossBar().ifPresent((elevatorBossBar) -> {
-                                elevatorBossBar.display(elevatorCheck.getCurrentFloor(toLoc.getBlockY()), floors);
+                                elevatorBossBar.display(currentFloor, floors);
                             });
-                            playerData.setCurrentFloor(elevatorCheck.getCurrentFloor(toLoc.getBlockY()));
+                            playerData.setCurrentFloor(currentFloor);
                             playerData.setTotalFloors(floors);
+                            ActionbarUtil.sendActionbar(player, "&#48ab76Elevator &8• &fFloor &#7db597" + currentFloor + "&8/&#7db597" + floors);
                         } else {
                             playerData.getElevatorBossBar().ifPresent(ElevatorBossBar::hide);
                         }
