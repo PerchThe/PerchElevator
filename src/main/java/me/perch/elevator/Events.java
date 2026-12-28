@@ -44,7 +44,11 @@ public class Events implements Listener {
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
-        PlayerData.removePlayerData(event.getPlayer());
+        Player player = event.getPlayer();
+        PlayerData.getOptionalPlayerData(player)
+                .flatMap(PlayerData::getElevatorBossBar)
+                .ifPresent(ElevatorBossBar::hide);
+        PlayerData.removePlayerData(player);
     }
 
     @EventHandler
@@ -59,93 +63,100 @@ public class Events implements Listener {
             if (Variables.getInstance().isBossBarEnabled()) {
                 PlayerData.getOptionalPlayerData(player).flatMap(PlayerData::getElevatorBossBar).ifPresent(ElevatorBossBar::hide);
             }
-        } else {
-            String worldCurrent = player.getWorld().getName();
-            List<String> worldList = Variables.getInstance().getEnabledWorlds();
+            return;
+        }
 
-            Location fromLoc = this.loc4Decimals(event.getFrom());
-            Location toLoc = this.loc4Decimals(event.getTo());
+        String worldCurrent = player.getWorld().getName();
+        List<String> worldList = Variables.getInstance().getEnabledWorlds();
+        if (!worldList.isEmpty() && !worldList.contains(worldCurrent)) {
+            return;
+        }
 
-            boolean specialBlock = Arrays.asList(0.8125D, 0.875D).contains(fromLoc.getY() - (double)fromLoc.getBlockY()) && fromLoc.getBlockX() == toLoc.getBlockX() && fromLoc.getBlockZ() == toLoc.getBlockZ();
-            boolean movedBlock = fromLoc.getBlockX() != toLoc.getBlockX()
-                    || (fromLoc.getBlockY() != toLoc.getBlockY() && Math.abs(fromLoc.getY() - toLoc.getY()) < 1.0D)
-                    || fromLoc.getBlockZ() != toLoc.getBlockZ();
-            boolean updateBossBar = movedBlock && (Variables.getInstance().isBossBarEnabled() || Variables.getInstance().isAbEnabled());
+        Location fromLoc = this.loc4Decimals(event.getFrom());
+        Location toLoc = this.loc4Decimals(event.getTo());
+        if (fromLoc == null || toLoc == null) {
+            return;
+        }
 
-            if ((worldList.contains(worldCurrent) || worldList.isEmpty()) && (!(toLoc.getY() <= fromLoc.getY()) || updateBossBar)) {
-                ElevatorType type = null;
-                Block toBlock = (new Location(toLoc.getWorld(), (double)toLoc.getBlockX(), (double)(toLoc.getY() > fromLoc.getY() ? fromLoc : toLoc).getBlockY(), (double)toLoc.getBlockZ())).getBlock();
-                CombinationData combinationData = null;
-                if ((double)fromLoc.getBlockY() == fromLoc.getY() || updateBossBar && !specialBlock) {
-                    combinationData = CombinationCheck.isCombination(toBlock.getRelative(BlockFace.DOWN), toBlock.getRelative(BlockFace.DOWN, 2));
-                    if (combinationData == null) {
-                        combinationData = CombinationCheck.isCombination(toBlock, toBlock.getLocation().add(0.0D, -1.0D, 0.0D).getBlock());
-                        if (combinationData != null) {
-                            if (combinationData.getTopMaterial() == null || combinationData.getTopMaterial().isSpecialType(SEMaterial.SpecialType.PRESSURE_PLATE)) {
-                                type = ElevatorType.PLATE;
-                            }
-                        } else {
-                            type = ElevatorType.BLOCK;
-                        }
-                    } else {
-                        type = ElevatorType.BLOCK;
-                    }
-                }
+        boolean specialBlock = Arrays.asList(0.8125D, 0.875D).contains(fromLoc.getY() - (double)fromLoc.getBlockY())
+                && fromLoc.getBlockX() == toLoc.getBlockX()
+                && fromLoc.getBlockZ() == toLoc.getBlockZ();
+        boolean movedBlock = fromLoc.getBlockX() != toLoc.getBlockX()
+                || (fromLoc.getBlockY() != toLoc.getBlockY() && Math.abs(fromLoc.getY() - toLoc.getY()) < 1.0D)
+                || fromLoc.getBlockZ() != toLoc.getBlockZ();
+        boolean updateBossBar = movedBlock && (Variables.getInstance().isBossBarEnabled() || Variables.getInstance().isAbEnabled());
+        boolean movingUp = toLoc.getY() > fromLoc.getY();
 
-                if ((Stream.of(0.0625D, 0.1875D, 0.375D, 0.5D, 0.8125D, 0.875D, 0.4375D).anyMatch((value) -> {
-                    return fromLoc.getY() == (double)fromLoc.getBlockY() + value;
-                }) || updateBossBar) && combinationData == null) {
-                    combinationData = CombinationCheck.isCombination(toBlock.getLocation().add(0.0D, specialBlock ? -1.0D : 0.0D, 0.0D).getBlock(), toBlock.getLocation().add(0.0D, specialBlock ? -2.0D : -1.0D, 0.0D).getBlock());
-                    type = ElevatorType.NON_OCCLUDING;
-                } else if (!Bukkit.getVersion().contains("1.8") && combinationData != null && combinationData.getTopMaterial() == SEMaterial.END_GATEWAY) {
-                    type = ElevatorType.NON_OCCLUDING;
-                }
+        if (!movingUp && !updateBossBar) {
+            return;
+        }
 
-                // --- NEW CODE: Fire Event for UP/BOSSBAR ---
-                if (combinationData != null) {
-                    ElevatorAttemptEvent attempt = new ElevatorAttemptEvent(player, fromLoc);
-                    Bukkit.getPluginManager().callEvent(attempt);
-                    if (attempt.isCancelled()) {
-                        // If cancelled, we stop everything here. No bossbar, no teleport logic.
-                        return;
-                    }
-                }
-                // -------------------------------------------
+        PlayerData playerData = PlayerData.getPlayerData(player, true);
 
-                PlayerData playerData = PlayerData.getPlayerData(player, true);
-                ElevatorCheck elevatorCheck = combinationData == null ? null : new ElevatorCheck(player, combinationData, type);
-                if (updateBossBar && !specialBlock) {
-                    if (combinationData != null) {
-                        elevatorCheck.calculateFloors(toLoc);
-                        int floors = elevatorCheck.getNumberOfFloors();
-                        if (floors > 1) {
-                            int currentFloor = elevatorCheck.getCurrentFloor(toLoc.getBlockY());
-                            playerData.getElevatorBossBar().ifPresent((elevatorBossBar) -> {
-                                elevatorBossBar.display(currentFloor, floors);
-                            });
-                            playerData.setCurrentFloor(currentFloor);
-                            playerData.setTotalFloors(floors);
-                            ActionbarUtil.sendActionbar(player, "&#48ab76Elevator &8• &fFloor &#7db597" + currentFloor + "&8/&#7db597" + floors);
-                        } else {
-                            playerData.getElevatorBossBar().ifPresent(ElevatorBossBar::hide);
-                        }
+        if (updateBossBar && !specialBlock) {
+            ResolvedElevator toMatch = this.resolveElevator(toLoc, true, false);
+            if (toMatch != null && toMatch.combinationData != null) {
+                ElevatorAttemptEvent attempt = new ElevatorAttemptEvent(player, toLoc);
+                Bukkit.getPluginManager().callEvent(attempt);
+                if (attempt.isCancelled() || !this.hasUsePermission(player, toMatch.combinationData)) {
+                    playerData.getElevatorBossBar().ifPresent(ElevatorBossBar::hide);
+                } else {
+                    ElevatorCheck toCheck = new ElevatorCheck(player, toMatch.combinationData, toMatch.type);
+                    toCheck.calculateFloors(toLoc);
+                    int floors = toCheck.getNumberOfFloors();
+                    if (floors > 1) {
+                        int currentFloor = toCheck.getCurrentFloor(toLoc.getBlockY());
+                        playerData.getElevatorBossBar().ifPresent((elevatorBossBar) -> {
+                            elevatorBossBar.display(currentFloor, floors);
+                        });
+                        playerData.setCurrentFloor(currentFloor);
+                        playerData.setTotalFloors(floors);
+                        ActionbarUtil.sendActionbar(player, "&#48ab76Elevator &8• &fFloor &#7db597" + currentFloor + "&8/&#7db597" + floors);
                     } else {
                         playerData.getElevatorBossBar().ifPresent(ElevatorBossBar::hide);
                     }
-
-                    if (combinationData == null || combinationData.getTopMaterial() != null && !combinationData.getTopMaterial().isSpecialType(SEMaterial.SpecialType.SLAB) || !player.hasPotionEffect(PotionEffectType.JUMP_BOOST)) {
-                        return;
-                    }
                 }
-
-                if (combinationData != null && type != null && Stream.of(0.0625D, 0.1875D, 0.375D, 0.5D, 0.75D, 0.8125D, 0.875D, 0.4375D).noneMatch((value) -> {
-                    return toLoc.getY() == (double)fromLoc.getBlockY() + value;
-                }) && Stream.of(0.5D, 0.375D, 0.1875D, 0.125D).noneMatch((value) -> {
-                    return toLoc.getY() == fromLoc.getY() + value;
-                })) {
-                    this.handleElevation(player, playerData, combinationData, elevatorCheck, combinationData, type, Direction.UP, fromLoc);
-                }
+            } else {
+                playerData.getElevatorBossBar().ifPresent(ElevatorBossBar::hide);
             }
+
+            if (!movingUp) {
+                return;
+            }
+        }
+
+        if (!movingUp) {
+            return;
+        }
+
+        boolean isStepUp = Stream.of(0.0625D, 0.1875D, 0.375D, 0.5D, 0.75D, 0.8125D, 0.875D, 0.4375D)
+                .anyMatch((value) -> toLoc.getY() == (double)fromLoc.getBlockY() + value)
+                || Stream.of(0.5D, 0.375D, 0.1875D, 0.125D)
+                .anyMatch((value) -> toLoc.getY() == fromLoc.getY() + value);
+        if (isStepUp) {
+            return;
+        }
+
+        Location upOrigin = fromLoc;
+        ResolvedElevator upMatch = this.resolveElevator(fromLoc, false, specialBlock);
+        if ((upMatch == null || upMatch.combinationData == null || upMatch.type == null)
+                && (fromLoc.getBlockX() != toLoc.getBlockX() || fromLoc.getBlockZ() != toLoc.getBlockZ())) {
+            Location driftedOrigin = new Location(toLoc.getWorld(), toLoc.getBlockX(), fromLoc.getY(), toLoc.getBlockZ(), toLoc.getYaw(), toLoc.getPitch());
+            ResolvedElevator driftedMatch = this.resolveElevator(driftedOrigin, false, false);
+            if (driftedMatch != null && driftedMatch.combinationData != null && driftedMatch.type != null) {
+                upMatch = driftedMatch;
+                upOrigin = driftedOrigin;
+            }
+        }
+
+        if (upMatch != null && upMatch.combinationData != null && upMatch.type != null) {
+            ElevatorAttemptEvent attempt = new ElevatorAttemptEvent(player, upOrigin);
+            Bukkit.getPluginManager().callEvent(attempt);
+            if (attempt.isCancelled()) {
+                return;
+            }
+            ElevatorCheck elevatorCheck = new ElevatorCheck(player, upMatch.combinationData, upMatch.type);
+            this.handleElevation(player, playerData, upMatch.combinationData, elevatorCheck, upMatch.combinationData, upMatch.type, Direction.UP, upOrigin);
         }
     }
 
@@ -160,59 +171,80 @@ public class Events implements Listener {
 
     @EventHandler
     public void onPlayerToggleSneakEvent(PlayerToggleSneakEvent event) {
+        if (!event.isSneaking()) {
+            return;
+        }
         Player player = event.getPlayer();
         if (!player.getGameMode().equals(GameMode.SPECTATOR)) {
             String worldCurrent = player.getWorld().getName();
             List<String> worldList = Variables.getInstance().getEnabledWorlds();
-            ElevatorType type = null;
             Location playerLoc = this.loc4Decimals(player.getLocation());
-            if ((worldList.contains(worldCurrent) || worldList.isEmpty()) && player.isSneaking()) {
-                CombinationData combinationData = null;
-                if ((double)playerLoc.getBlockY() == playerLoc.getY()) {
-                    combinationData = CombinationCheck.isCombination(playerLoc.getBlock().getRelative(BlockFace.DOWN), playerLoc.getBlock().getRelative(BlockFace.DOWN, 2));
-                    if (combinationData == null) {
-                        combinationData = CombinationCheck.isCombination(playerLoc.getBlock(), (new Location(player.getWorld(), (double)playerLoc.getBlockX(), (double)(playerLoc.getBlockY() - 1), (double)playerLoc.getBlockZ())).getBlock());
-                        if (combinationData != null) {
-                            if (combinationData.getTopMaterial() == null || combinationData.getTopMaterial().isSpecialType(SEMaterial.SpecialType.PRESSURE_PLATE)) {
-                                type = ElevatorType.PLATE;
-                            }
-                        } else {
-                            type = ElevatorType.BLOCK;
-                        }
-                    } else {
-                        type = ElevatorType.BLOCK;
-                    }
-                } else if (Stream.of(0.0625D, 0.1875D, 0.375D, 0.5D, 0.8125D, 0.875D, 0.4375D).anyMatch((value) -> {
-                    return playerLoc.getY() == (double)playerLoc.getBlockY() + value;
-                })) {
-                    combinationData = CombinationCheck.isCombination(playerLoc.getBlock(), (new Location(player.getWorld(), (double)playerLoc.getBlockX(), (double)(playerLoc.getBlockY() - 1), (double)playerLoc.getBlockZ())).getBlock());
-                    type = ElevatorType.NON_OCCLUDING;
-                }
+            if ((worldList.contains(worldCurrent) || worldList.isEmpty()) && playerLoc != null) {
+                ResolvedElevator match = this.resolveElevator(playerLoc, false, false);
 
-                if (!Bukkit.getVersion().contains("1.8") && combinationData != null && combinationData.getTopMaterial() != null && combinationData.getTopMaterial() == SEMaterial.END_GATEWAY) {
-                    type = ElevatorType.NON_OCCLUDING;
-                }
-
-                // --- NEW CODE: Fire Event for DOWN ---
-                if (combinationData != null) {
+                if (match != null && match.combinationData != null) {
                     ElevatorAttemptEvent attempt = new ElevatorAttemptEvent(player, playerLoc);
                     Bukkit.getPluginManager().callEvent(attempt);
                     if (attempt.isCancelled()) {
                         return;
                     }
                 }
-                // -------------------------------------
 
-                if (combinationData != null && type != null) {
-                    this.handleElevation(player, PlayerData.getPlayerData(player, true), combinationData, new ElevatorCheck(player, combinationData, type), combinationData, type, Direction.DOWN, playerLoc);
+                if (match != null && match.combinationData != null && match.type != null) {
+                    this.handleElevation(player, PlayerData.getPlayerData(player, true), match.combinationData, new ElevatorCheck(player, match.combinationData, match.type), match.combinationData, match.type, Direction.DOWN, playerLoc);
                 }
             }
         }
     }
 
+    private boolean hasUsePermission(Player player, CombinationData combinationData) {
+        return SEPerm.USE.hasPermission(player)
+                || SEPerm.USE.hasPermission(player, String.valueOf(combinationData.getComboIndex()));
+    }
+
+    private ResolvedElevator resolveElevator(Location loc, boolean allowNonOccludingAnyY, boolean specialBlock) {
+        Block targetBlock = loc.getBlock();
+        ElevatorType type = null;
+        CombinationData combinationData = null;
+
+        if ((double)loc.getBlockY() == loc.getY() || (allowNonOccludingAnyY && !specialBlock)) {
+            combinationData = CombinationCheck.isCombination(targetBlock.getRelative(BlockFace.DOWN), targetBlock.getRelative(BlockFace.DOWN, 2));
+            if (combinationData == null) {
+                combinationData = CombinationCheck.isCombination(targetBlock, targetBlock.getRelative(BlockFace.DOWN));
+                if (combinationData != null) {
+                    if (combinationData.getTopMaterial() == null || combinationData.getTopMaterial().isSpecialType(SEMaterial.SpecialType.PRESSURE_PLATE)) {
+                        type = ElevatorType.PLATE;
+                    }
+                } else {
+                    type = ElevatorType.BLOCK;
+                }
+            } else {
+                type = ElevatorType.BLOCK;
+            }
+        }
+
+        boolean isNonOccludingOffset = Stream.of(0.0625D, 0.1875D, 0.375D, 0.5D, 0.8125D, 0.875D, 0.4375D)
+                .anyMatch((value) -> loc.getY() == (double)loc.getBlockY() + value);
+        if ((isNonOccludingOffset || allowNonOccludingAnyY) && combinationData == null) {
+            Block topBlock = targetBlock.getRelative(BlockFace.DOWN, specialBlock ? 1 : 0);
+            Block botBlock = targetBlock.getRelative(BlockFace.DOWN, specialBlock ? 2 : 1);
+            combinationData = CombinationCheck.isCombination(topBlock, botBlock);
+            type = ElevatorType.NON_OCCLUDING;
+        }
+
+        if (!Bukkit.getVersion().contains("1.8") && combinationData != null && combinationData.getTopMaterial() == SEMaterial.END_GATEWAY) {
+            type = ElevatorType.NON_OCCLUDING;
+        }
+
+        return combinationData == null ? null : new ResolvedElevator(combinationData, type);
+    }
+
+    private record ResolvedElevator(CombinationData combinationData, ElevatorType type) {
+    }
+
     private void handleElevation(final Player player, final PlayerData playerData, CombinationData combinationData, final ElevatorCheck finalElevatorCheck, final CombinationData finalComboData, final ElevatorType finalType, final Direction direction, final Location fromLoc) {
         if (finalElevatorCheck.hasElevator(direction)) {
-            if (!SEPerm.USE.hasPermission(player) && !SEPerm.USE.hasPermission(player, String.valueOf(combinationData.getComboIndex()))) {
+            if (!this.hasUsePermission(player, combinationData)) {
                 MessageUtil.send(player, MessagesFile.getInstance().getInvalidPermission());
             } else {
                 if (elevationCooldown.containsKey(player)) {
@@ -225,6 +257,11 @@ public class Events implements Listener {
                         private int timeLeft = (int)(Variables.getInstance().getDelay() / 20L);
 
                         public void run() {
+                            if (!player.isOnline() || !player.isValid() || !player.getWorld().equals(this.current.getWorld())) {
+                                this.cancel();
+                                playerData.setDelayed(false);
+                                return;
+                            }
                             boolean isOnElevator = player.getLocation().getBlockX() == this.current.getBlockX() && Arrays.asList(this.current.getBlockY(), this.current.getBlockY() - 1, this.current.getBlockY() + 1).contains(player.getLocation().getBlockY()) && player.getLocation().getBlockZ() == this.current.getBlockZ();
                             if (!isOnElevator && Variables.getInstance().getDelay() != 0L) {
                                 this.cancel();

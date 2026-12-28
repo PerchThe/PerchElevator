@@ -799,6 +799,10 @@ public enum SEMaterial {
       return FORMAT_PATTERN.matcher(name.trim().replace('-', '_').replace(' ', '_')).replaceAll("").toUpperCase(Locale.ENGLISH);
    }
 
+   public static boolean isFlat() {
+      return ISFLAT;
+   }
+
    private static boolean supports(int version) {
       return VERSION >= version;
    }
@@ -806,7 +810,16 @@ public enum SEMaterial {
    private static int getMajorVersion() {
       try {
          String version = Bukkit.getBukkitVersion();
-         return Integer.parseInt(version.split("-")[0].split("\\.")[1]);
+         String[] parts = version.split("-")[0].split("\\.");
+         int first = Integer.parseInt(parts[0]);
+         // Paper 26.x+ uses CalVer (e.g. "26.3-R0.1-SNAPSHOT") where parts[0] is the major version
+         if (first >= 26) {
+            return first;
+         }
+         if (parts.length > 1) {
+            return Integer.parseInt(parts[1]);
+         }
+         return first;
       } catch (Exception e) {
          return 21; // Safe fallback for modern versions if parsing somehow fails
       }

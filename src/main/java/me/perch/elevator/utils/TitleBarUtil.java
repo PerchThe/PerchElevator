@@ -11,6 +11,7 @@ public final class TitleBarUtil {
       if (!variables.isTitleBarEnabled()) return;
 
       PlayerData playerData = PlayerData.getPlayerData(player);
+      if (playerData == null) return;
       boolean isUpDirection = direction.equals(Direction.UP);
 
       String title = formatMessage (

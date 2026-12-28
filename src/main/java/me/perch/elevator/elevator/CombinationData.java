@@ -11,8 +11,16 @@ public class CombinationData {
    private final int comboIndex;
    private final SEMaterial.SpecialType topSpecialType;
    private final int customMaxDistance;
+   private final int originX;
+   private final int originZ;
 
    public CombinationData(Block topBlock, Block botBlock, int comboIndex, SEMaterial.SpecialType topSpecialType, int customMaxDistance) {
+      this(topBlock, botBlock, comboIndex, topSpecialType, customMaxDistance,
+              topBlock != null ? topBlock.getX() : (botBlock != null ? botBlock.getX() : 0),
+              topBlock != null ? topBlock.getZ() : (botBlock != null ? botBlock.getZ() : 0));
+   }
+
+   public CombinationData(Block topBlock, Block botBlock, int comboIndex, SEMaterial.SpecialType topSpecialType, int customMaxDistance, int originX, int originZ) {
       this.topBlock = topBlock;
       this.topMaterial = SEMaterial.match(topBlock, false);
       this.botBlock = botBlock;
@@ -20,6 +28,8 @@ public class CombinationData {
       this.comboIndex = comboIndex;
       this.topSpecialType = topSpecialType;
       this.customMaxDistance = customMaxDistance;
+      this.originX = originX;
+      this.originZ = originZ;
    }
 
    boolean hasCustomMaxDistance() {
@@ -56,5 +66,13 @@ public class CombinationData {
 
    public int getCustomMaxDistance() {
       return this.customMaxDistance;
+   }
+
+   public int getOriginX() {
+      return this.originX;
+   }
+
+   public int getOriginZ() {
+      return this.originZ;
    }
 }

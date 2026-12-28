@@ -15,7 +15,10 @@ import org.bukkit.util.Vector;
 public class ArrowCreator {
 
    public void arrow(Player p, Direction direction) {
-      Location pLoc = p.getLocation();
+      this.arrow(p, p.getLocation(), direction);
+   }
+
+   public void arrow(Player p, Location pLoc, Direction direction) {
       double arrowSize = Variables.getInstance().getArrowSize();
       double[] color;
       if (direction == Direction.UP) {

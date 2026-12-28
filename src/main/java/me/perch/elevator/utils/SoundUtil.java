@@ -1,5 +1,10 @@
 package me.perch.elevator.utils;
 
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 
@@ -390,6 +395,9 @@ public enum SoundUtil {
    VILLAGER_YES("VILLAGER_YES", "ENTITY_VILLAGER_YES"),
    ENTITY_VILLAGER_YES("VILLAGER_YES", "ENTITY_VILLAGER_YES");
 
+   private static final Map<String, Sound> REGISTRY_ENUM_MAP = buildRegistryEnumMap();
+   private static final Map<String, String> LEGACY_KEY_ALIASES = buildLegacyKeyAliases();
+
    private final String pre19sound;
    private final String post19sound;
 
@@ -398,12 +406,144 @@ public enum SoundUtil {
       this.post19sound = post19sound;
    }
 
-   public void playSound(Player player, float volume, float pitch, boolean world) {
-      Sound resolvedSound;
+   private static Map<String, Sound> buildRegistryEnumMap() {
+      Map<String, Sound> map = new HashMap<>();
+      for (Sound sound : Registry.SOUNDS) {
+         NamespacedKey key = Registry.SOUNDS.getKey(sound);
+         if (key != null) {
+            map.put(key.getKey().replace('.', '_').toUpperCase(Locale.ROOT), sound);
+         }
+      }
+      return map;
+   }
+
+   private static Map<String, String> buildLegacyKeyAliases() {
+      Map<String, String> map = new HashMap<>();
+      map.put("ENTITY_LIGHTNING_THUNDER", "entity.lightning_bolt.thunder");
+      map.put("ENTITY_CHEST_CLOSE", "block.chest.close");
+      map.put("ENTITY_CHEST_OPEN", "block.chest.open");
+      map.put("BLOCK_NOTE_BASS", "block.note_block.bass");
+      map.put("BLOCK_NOTE_HARP", "block.note_block.harp");
+      map.put("BLOCK_NOTE_BASEDRUM", "block.note_block.basedrum");
+      map.put("BLOCK_NOTE_HAT", "block.note_block.hat");
+      map.put("BLOCK_NOTE_SNARE", "block.note_block.snare");
+      map.put("BLOCK_NOTE_PLING", "block.note_block.pling");
+      map.put("ENTITY_BOBBER_SPLASH", "entity.fishing_bobber.splash");
+      map.put("BLOCK_CLOTH_STEP", "block.wool.step");
+      map.put("BLOCK_CLOTH_BREAK", "block.wool.break");
+      map.put("BLOCK_WOOD_BUTTON_CLICK_ON", "block.wooden_button.click_on");
+      map.put("ENTITY_ENDERDRAGON_DEATH", "entity.ender_dragon.death");
+      map.put("ENTITY_ENDERDRAGON_GROWL", "entity.ender_dragon.growl");
+      map.put("ENTITY_ENDERDRAGON_HURT", "entity.ender_dragon.hurt");
+      map.put("ENTITY_ENDERDRAGON_FLAP", "entity.ender_dragon.flap");
+      map.put("ENTITY_ENDERMEN_DEATH", "entity.enderman.death");
+      map.put("ENTITY_ENDERMEN_HURT", "entity.enderman.hurt");
+      map.put("ENTITY_ENDERMEN_AMBIENT", "entity.enderman.ambient");
+      map.put("ENTITY_ENDERMEN_TELEPORT", "entity.enderman.teleport");
+      map.put("ENTITY_ENDERMEN_SCREAM", "entity.enderman.scream");
+      map.put("ENTITY_ENDERMEN_STARE", "entity.enderman.stare");
+      map.put("ENTITY_IRONGOLEM_DEATH", "entity.iron_golem.death");
+      map.put("ENTITY_IRONGOLEM_HURT", "entity.iron_golem.hurt");
+      map.put("ENTITY_IRONGOLEM_ATTACK", "entity.iron_golem.attack");
+      map.put("ENTITY_IRONGOLEM_STEP", "entity.iron_golem.step");
+      map.put("ENTITY_MAGMACUBE_SQUISH", "entity.magma_cube.squish");
+      map.put("ENTITY_MAGMACUBE_JUMP", "entity.magma_cube.jump");
+      map.put("ENTITY_ZOMBIE_PIG_AMBIENT", "entity.zombified_piglin.ambient");
+      map.put("ENTITY_ZOMBIE_PIG_ANGRY", "entity.zombified_piglin.angry");
+      map.put("ENTITY_ZOMBIE_PIG_DEATH", "entity.zombified_piglin.death");
+      map.put("ENTITY_ZOMBIE_PIG_HURT", "entity.zombified_piglin.hurt");
+      map.put("ENTITY_FIREWORK_BLAST", "entity.firework_rocket.blast");
+      map.put("ENTITY_FIREWORK_BLAST_FAR", "entity.firework_rocket.blast_far");
+      map.put("ENTITY_FIREWORK_LARGE_BLAST", "entity.firework_rocket.large_blast");
+      map.put("ENTITY_FIREWORK_LARGE_BLAST_FAR", "entity.firework_rocket.large_blast_far");
+      map.put("ENTITY_FIREWORK_TWINKLE", "entity.firework_rocket.twinkle");
+      map.put("ENTITY_FIREWORK_TWINKLE_FAR", "entity.firework_rocket.twinkle_far");
+      map.put("ENTITY_FIREWORK_LAUNCH", "entity.firework_rocket.launch");
+      map.put("ENTITY_EXPERIENCE_ORB_PICKUP", "entity.experience_orb.pickup");
+      return map;
+   }
+
+   public static Sound resolveSound(String rawName) {
+      if (rawName == null) {
+         return null;
+      }
+      String trimmed = rawName.trim();
+      if (trimmed.isEmpty()) {
+         return null;
+      }
+
+      // 1. Direct namespaced / minecraft key lookup (e.g. "entity.experience_orb.pickup" or "minecraft:...")
+      String lower = trimmed.toLowerCase(Locale.ROOT);
+      NamespacedKey directKey = NamespacedKey.fromString(lower);
+      if (directKey != null) {
+         Sound direct = Registry.SOUNDS.get(directKey);
+         if (direct != null) {
+            return direct;
+         }
+      }
+
+      // 2. Modern uppercase enum-style name lookup via Registry.SOUNDS index
+      String upper = trimmed.toUpperCase(Locale.ROOT).replace('-', '_').replace('.', '_');
+      Sound fromEnumMap = REGISTRY_ENUM_MAP.get(upper);
+      if (fromEnumMap != null) {
+         return fromEnumMap;
+      }
+
+      // 3. 1.9-1.12 renamed sound aliases -> modern minecraft key
+      String aliasKey = LEGACY_KEY_ALIASES.get(upper);
+      if (aliasKey != null) {
+         Sound aliased = Registry.SOUNDS.get(NamespacedKey.minecraft(aliasKey));
+         if (aliased != null) {
+            return aliased;
+         }
+      }
+
+      // 4. Legacy 1.8 SoundUtil mapping (e.g. ORB_PICKUP -> ENTITY_EXPERIENCE_ORB_PICKUP -> entity.experience_orb.pickup)
       try {
-         resolvedSound = Sound.valueOf(this.post19sound);
-      } catch (IllegalArgumentException var7) {
-         resolvedSound = Sound.valueOf(this.pre19sound);
+         SoundUtil legacy = SoundUtil.valueOf(upper);
+         Sound resolved = resolveMappedName(legacy.post19sound);
+         if (resolved != null) {
+            return resolved;
+         }
+         resolved = resolveMappedName(legacy.pre19sound);
+         if (resolved != null) {
+            return resolved;
+         }
+      } catch (IllegalArgumentException ignored) {
+      }
+
+      // 5. Fallback: dot-separated lowercase key attempt
+      String dotted = lower.replace('_', '.');
+      NamespacedKey dottedKey = NamespacedKey.fromString(dotted);
+      return dottedKey != null ? Registry.SOUNDS.get(dottedKey) : null;
+   }
+
+   private static Sound resolveMappedName(String mappedName) {
+      if (mappedName == null || mappedName.isEmpty()) {
+         return null;
+      }
+      Sound direct = REGISTRY_ENUM_MAP.get(mappedName);
+      if (direct != null) {
+         return direct;
+      }
+      String alias = LEGACY_KEY_ALIASES.get(mappedName);
+      if (alias != null) {
+         Sound aliased = Registry.SOUNDS.get(NamespacedKey.minecraft(alias));
+         if (aliased != null) {
+            return aliased;
+         }
+      }
+      NamespacedKey dotted = NamespacedKey.fromString(mappedName.toLowerCase(Locale.ROOT).replace('_', '.'));
+      return dotted != null ? Registry.SOUNDS.get(dotted) : null;
+   }
+
+   public void playSound(Player player, float volume, float pitch, boolean world) {
+      Sound resolvedSound = resolveMappedName(this.post19sound);
+      if (resolvedSound == null) {
+         resolvedSound = resolveMappedName(this.pre19sound);
+      }
+      if (resolvedSound == null) {
+         throw new IllegalArgumentException("Unknown sound: " + this.name());
       }
 
       if (world) {
@@ -411,6 +551,5 @@ public enum SoundUtil {
       } else {
          player.playSound(player.getLocation(), resolvedSound, volume, pitch);
       }
-
    }
 }

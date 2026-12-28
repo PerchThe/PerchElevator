@@ -349,7 +349,7 @@ public final class Variables {
    }
 
    static {
-      PRE_1_13 = Stream.of("1.8", "1.9", "1.10", "1.11", "1.12").anyMatch(Bukkit.getVersion()::contains);
+      PRE_1_13 = !SEMaterial.isFlat();
 
       SERVER_DEFAULT_MIN_Y = -64;
       SERVER_DEFAULT_MAX_Y = 321;

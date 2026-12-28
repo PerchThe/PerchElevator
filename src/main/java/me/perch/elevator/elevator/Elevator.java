@@ -36,18 +36,23 @@ public class Elevator {
    }
 
    public void elevator() {
+      if (!this.player.isOnline() || !this.player.isValid() || this.playerData == null) {
+         return;
+      }
       int currentBlockY = (int) Math.ceil(this.player.getLocation().getY());
 
       if (this.direction.equals(Direction.UP)) {
-         scanAndElevate(currentBlockY + 1, Variables.getInstance().getMaxY(), 1);
-         tryLazyElevation();
+         if (!scanAndElevate(currentBlockY + 1, Variables.getInstance().getMaxY(), 1)) {
+            tryLazyElevation();
+         }
       } else if (this.direction.equals(Direction.DOWN)) {
-         scanAndElevate(currentBlockY - 1, Variables.getInstance().getMinY(), -1);
-         tryLazyElevation();
+         if (!scanAndElevate(currentBlockY - 1, Variables.getInstance().getMinY(), -1)) {
+            tryLazyElevation();
+         }
       }
    }
 
-   private void scanAndElevate(int startY, int endY, int step) {
+   private boolean scanAndElevate(int startY, int endY, int step) {
       for (int y = startY; step > 0 ? y < endY : y > endY; y += step) {
          Location targetTop = new Location(this.player.getWorld(), this.current.getBlockX(), y, this.current.getBlockZ());
          Location targetBottom = new Location(this.player.getWorld(), this.current.getBlockX(), y - 1, this.current.getBlockZ());
@@ -59,10 +64,11 @@ public class Elevator {
             if (destination != null) {
                int elevatorDist = (int) Math.floor(this.current.distance(destination));
                elevate(destination, elevatorDist);
-               return;
+               return true;
             }
          }
       }
+      return false;
    }
 
    private boolean matchesTopMaterial(Location targetTop) {
@@ -78,8 +84,13 @@ public class Elevator {
          }
       }
 
+      org.bukkit.block.Block topBlock = targetTop.getBlock().getRelative(BlockFace.DOWN);
+      if (this.combinationData.getTopMaterial() == null
+              && !java.util.Objects.equals(SEMaterial.SpecialType.of(topBlock), this.combinationData.getTopSpecialType())) {
+         return null;
+      }
+
       if (this.type != ElevatorType.PLATE) {
-         org.bukkit.block.Block topBlock = targetTop.getBlock().getRelative(BlockFace.DOWN);
          if (SEMaterial.SpecialType.of(topBlock) == SEMaterial.SpecialType.TRAPDOOR) {
             return null;
          }
@@ -95,8 +106,18 @@ public class Elevator {
          if (!ignoreListContains(blockFeet) || !ignoreListContains(blockBody)) {
             return null;
          }
+      } else if (this.type.equals(ElevatorType.PLATE)) {
+         if (!topBlock.isPassable() && SEMaterial.SpecialType.of(topBlock) != SEMaterial.SpecialType.PRESSURE_PLATE) {
+            return null;
+         }
+         if (!ignoreListContains(blockFeet)) {
+            return null;
+         }
       } else if (this.type.equals(ElevatorType.NON_OCCLUDING)) {
          if (!ignoreListContains(blockFeet)) {
+            return null;
+         }
+         if (ElevatorCheck.requiresHeadCheck(topBlock) && !ignoreListContains(blockBody)) {
             return null;
          }
       }
@@ -123,28 +144,41 @@ public class Elevator {
       return this.type.equals(ElevatorType.PLATE) ? 1.0D : 0.0D;
    }
 
-   private void elevate(Location destination, int elevatorDist) {
+   private boolean elevate(Location destination, int elevatorDist) {
+      if (!this.player.isOnline() || !this.player.isValid() || this.playerData == null) {
+         return false;
+      }
       int maxDist = this.combinationData.hasCustomMaxDistance() ? this.combinationData.getCustomMaxDistance() : Variables.getInstance().getMaxDistance();
       boolean allowableDistance = elevatorDist <= maxDist;
 
       if (!allowableDistance && !SEPerm.DISTANCE_BYPASS.hasPermission(this.player) && !playerMaxDist(this.player, elevatorDist)) {
          MessageUtil.send(this.player, this.direction == Direction.UP ? MessagesFile.getInstance().getTooGreatDistanceUp() : MessagesFile.getInstance().getTooGreatDistanceDown());
-         return;
+         return false;
       }
 
       boolean vanished = this.player.getMetadata("vanished").stream().anyMatch(MetadataValue::asBoolean);
+      Location origin = this.player.getLocation().clone();
 
-      if (!vanished && Variables.getInstance().isArrowEnabled() && Variables.getInstance().isArrowCurrent() && !Variables.version("1.7")) {
-         this.arrowCreator.arrow(this.player, this.direction);
+      if (!ElevationHandler.elevate(this.player, destination)) {
+         return false;
       }
 
-      ElevationHandler.elevate(this.player, destination);
+      if (!vanished && Variables.getInstance().isArrowEnabled() && Variables.getInstance().isArrowCurrent() && !Variables.version("1.7")) {
+         this.arrowCreator.arrow(this.player, origin, this.direction);
+      }
 
-      this.playerData.getElevatorBossBar().ifPresent(elevatorBossBar ->
-              elevatorBossBar.display(elevatorBossBar.getCurrentFloor() + (this.direction == Direction.UP ? 1 : -1), elevatorBossBar.getTotalFloors())
-      );
+      ElevatorCheck destCheck = new ElevatorCheck(this.player, this.combinationData, this.type);
+      destCheck.calculateFloors(destination);
+      int totalFloors = destCheck.getNumberOfFloors();
+      int currentFloor = destCheck.getCurrentFloor(destination.getBlockY());
 
-      this.playerData.setCurrentFloor(this.playerData.getCurrentFloor() + (this.direction == Direction.UP ? 1 : -1));
+      if (totalFloors > 0 && currentFloor > 0) {
+         this.playerData.setTotalFloors(totalFloors);
+         this.playerData.setCurrentFloor(currentFloor);
+         this.playerData.getElevatorBossBar().ifPresent(elevatorBossBar ->
+                 elevatorBossBar.display(currentFloor, totalFloors)
+         );
+      }
 
       if (Variables.getInstance().getElevatorCooldown() > 0L && !SEPerm.COOLDOWN_BYPASS.hasPermission(this.player)) {
          Events.elevationCooldown.put(this.player, new Cooldown(this.player));
@@ -164,11 +198,12 @@ public class Elevator {
                          .replaceAll("%totalFloors%", String.valueOf(this.playerData.getTotalFloors())));
          TitleBarUtil.sendTitleBar(this.player, this.direction);
       }
+      return true;
    }
 
    private void tryLazyElevation() {
       int lazyFloor = this.elevatorCheck.getLazyFloor(this.direction, this.player.getLocation().getBlockY());
-      if (lazyFloor == -1) return;
+      if (lazyFloor == Integer.MIN_VALUE) return;
 
       Location destination = new Location(
               this.player.getWorld(),
@@ -179,8 +214,9 @@ public class Elevator {
               this.player.getLocation().getPitch()
       );
 
-      elevate(destination, (int) Math.floor(this.current.distance(destination)));
-      this.playerData.getElevatorBossBar().ifPresent(ElevatorBossBar::hide);
+      if (elevate(destination, (int) Math.floor(this.current.distance(destination)))) {
+         this.playerData.getElevatorBossBar().ifPresent(ElevatorBossBar::hide);
+      }
    }
 
    private boolean playerMaxDist(Player player, int elevatorDistance) {

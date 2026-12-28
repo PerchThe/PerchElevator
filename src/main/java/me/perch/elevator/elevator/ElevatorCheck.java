@@ -52,18 +52,37 @@ public class ElevatorCheck {
                  && (topMatch == null || topMatch.getData() != this.combinationData.getTopMaterial().getData())) {
             return false;
          } else if (this.type == ElevatorType.BLOCK) {
-            return Variables.getInstance().getIgnoreList() == null
-                    || (Variables.getInstance().getIgnoreList().contains(SEMaterial.match(blockFeet.getBlock().getRelative(BlockFace.DOWN), true))
-                    && Variables.getInstance().getIgnoreList().contains(SEMaterial.match(blockBody.getBlock().getRelative(BlockFace.DOWN), true)));
-         } else if (this.type != ElevatorType.NON_OCCLUDING) {
-            return true;
+            return isPassableDestinationBlock(blockFeet) && isPassableDestinationBlock(blockBody);
+         } else if (this.type == ElevatorType.PLATE) {
+            if (!topBlock.isPassable() && SEMaterial.SpecialType.of(topBlock) != SEMaterial.SpecialType.PRESSURE_PLATE) {
+               return false;
+            }
+            return isPassableDestinationBlock(blockFeet);
          } else {
-            return Variables.getInstance().getIgnoreList() == null
-                    || Variables.getInstance().getIgnoreList().contains(SEMaterial.match(blockFeet.getBlock().getRelative(BlockFace.DOWN), true));
+            if (!isPassableDestinationBlock(blockFeet)) {
+               return false;
+            }
+            return !requiresHeadCheck(topBlock) || isPassableDestinationBlock(blockBody);
          }
       } else {
          return false;
       }
+   }
+
+   static boolean requiresHeadCheck(org.bukkit.block.Block topBlock) {
+      if (topBlock == null) {
+         return true;
+      }
+      if (SEMaterial.SpecialType.of(topBlock) == SEMaterial.SpecialType.SLAB) {
+         return true;
+      }
+      double surfaceHeight = topBlock.getBoundingBox().getMaxY() - topBlock.getY();
+      return surfaceHeight > 0.2D;
+   }
+
+   private boolean isPassableDestinationBlock(Location loc) {
+      return Variables.getInstance().getIgnoreList() == null
+              || Variables.getInstance().getIgnoreList().contains(SEMaterial.match(loc.getBlock().getRelative(BlockFace.DOWN), true));
    }
 
    public boolean hasElevator(Direction direction) {
@@ -76,10 +95,12 @@ public class ElevatorCheck {
 
    private boolean hasElevatorUP() {
       if (!isIntentionalJump()) return false;
+      final int columnX = this.combinationData.getOriginX();
+      final int columnZ = this.combinationData.getOriginZ();
       final int startY = player.getLocation().getBlockY() + 2;
       for (int y = startY; y < Variables.getInstance().getMaxY(); ++y) {
-         Location target_top = new Location(player.getWorld(), player.getLocation().getBlockX(), y, player.getLocation().getBlockZ());
-         Location target_bottom = new Location(player.getWorld(), player.getLocation().getBlockX(), y - 1, player.getLocation().getBlockZ());
+         Location target_top = new Location(player.getWorld(), columnX, y, columnZ);
+         Location target_bottom = new Location(player.getWorld(), columnX, y - 1, columnZ);
          Location blockFeet = new Location(player.getWorld(), target_top.getBlockX(), target_top.getBlockY() + 1, target_top.getBlockZ());
          Location blockBody = new Location(player.getWorld(), target_top.getBlockX(), target_top.getBlockY() + 2, target_top.getBlockZ());
          if ((this.combinationData.getTopMaterial() == null
@@ -92,10 +113,12 @@ public class ElevatorCheck {
    }
 
    private boolean hasElevatorDOWN() {
+      final int columnX = this.combinationData.getOriginX();
+      final int columnZ = this.combinationData.getOriginZ();
       int currentPlayerY = (int)(Math.ceil(this.player.getLocation().getY()) - 1.0D);
       for (int y = currentPlayerY; y > Variables.getInstance().getMinY(); --y) {
-         Location target_top = new Location(this.player.getWorld(), this.player.getLocation().getBlockX(), y, this.player.getLocation().getBlockZ());
-         Location target_bottom = new Location(this.player.getWorld(), this.player.getLocation().getBlockX(), y - 1, this.player.getLocation().getBlockZ());
+         Location target_top = new Location(this.player.getWorld(), columnX, y, columnZ);
+         Location target_bottom = new Location(this.player.getWorld(), columnX, y - 1, columnZ);
          Location blockFeet = new Location(this.player.getWorld(), target_top.getBlockX(), target_top.getBlockY() + 1, target_top.getBlockZ());
          Location blockBody = new Location(this.player.getWorld(), target_top.getBlockX(), target_top.getBlockY() + 2, target_top.getBlockZ());
          if ((this.combinationData.getTopMaterial() == null
@@ -113,10 +136,18 @@ public class ElevatorCheck {
       } else if (!Variables.getInstance().isLazyCheckBottom()) {
          return Integer.MIN_VALUE;
       }
+      int columnX = this.combinationData.getTopBlock() != null
+              ? this.combinationData.getTopBlock().getX()
+              : this.combinationData.getOriginX();
+      int columnZ = this.combinationData.getTopBlock() != null
+              ? this.combinationData.getTopBlock().getZ()
+              : this.combinationData.getOriginZ();
+      int step = direction == Direction.UP ? 1 : -1;
+      int limitY = direction == Direction.UP ? Variables.getInstance().getMaxY() : Variables.getInstance().getMinY();
       for (int y = fromY + (direction == Direction.UP ? 2 : -3);
-           y != (direction == Direction.UP ? Variables.getInstance().getMaxY() : Variables.getInstance().getMinY());
-           y += direction == Direction.UP ? 1 : -1) {
-         Location location = new Location(this.player.getWorld(), this.combinationData.getTopBlock().getX(), y, this.combinationData.getTopBlock().getZ());
+           step > 0 ? y < limitY : y > limitY;
+           y += step) {
+         Location location = new Location(this.player.getWorld(), columnX, y, columnZ);
          if (location.getBlock().getType().isSolid()
                  && location.getWorld().getBlockAt(location.clone().add(0.0D, 1.0D, 0.0D)).isEmpty()
                  && location.getWorld().getBlockAt(location.clone().add(0.0D, 2.0D, 0.0D)).isEmpty()
@@ -141,9 +172,20 @@ public class ElevatorCheck {
    }
 
    public int getCurrentFloor(int blockY) {
+      if (this.totalFloors.isEmpty()) {
+         return 0;
+      }
+      boolean hasLazyDown = this.hasLazyFloor(Direction.DOWN, this.totalFloors.first());
+      boolean hasLazyUp = this.hasLazyFloor(Direction.UP, this.totalFloors.last());
+      if (hasLazyDown && blockY + 1 < this.totalFloors.first()) {
+         return 1;
+      }
+      if (hasLazyUp && blockY > this.totalFloors.last()) {
+         return this.totalFloors.size() + (hasLazyDown ? 1 : 0) + 1;
+      }
       Integer floor = this.totalFloors.floor(blockY + 1);
       return floor == null ? 0
               : this.totalFloors.headSet(floor, true).size()
-              + (this.hasLazyFloor(Direction.DOWN, this.totalFloors.first()) ? 1 : 0);
+              + (hasLazyDown ? 1 : 0);
    }
 }

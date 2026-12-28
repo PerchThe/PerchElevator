@@ -23,7 +23,7 @@ public class ElevationHandler implements Listener {
    private static final Set<UUID> TEMP_PROTECTED = new HashSet();
    private static final ElevationHandler.SunLightPlugin sunLightPlugin = new ElevationHandler.SunLightPlugin();
 
-   public static void elevate(Player player, Location destination) {
+   public static boolean elevate(Player player, Location destination) {
       if (Variables.getInstance().isTemporaryInvulnerable()) {
          TEMP_PROTECTED.add(player.getUniqueId());
          Bukkit.getScheduler().runTaskLater(ElevatorPlugin.getPlugin(ElevatorPlugin.class), () -> {
@@ -31,13 +31,21 @@ public class ElevationHandler implements Listener {
          }, 2L);
       }
 
+      boolean teleported;
       if (Variables.getInstance().isBackCompatibility()) {
          List<Location> preTeleportResult = preTeleport(player);
-         player.teleport(destination);
-         postTeleport(player, preTeleportResult);
+         teleported = player.teleport(destination);
+         if (teleported) {
+            postTeleport(player, preTeleportResult);
+         }
       } else {
-         player.teleport(destination);
+         teleported = player.teleport(destination);
       }
+
+      if (!teleported) {
+         TEMP_PROTECTED.remove(player.getUniqueId());
+      }
+      return teleported;
    }
 
    private static List<Location> preTeleport(Player player) {
