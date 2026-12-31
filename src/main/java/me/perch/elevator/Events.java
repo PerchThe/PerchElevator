@@ -14,11 +14,9 @@ import me.perch.elevator.utils.SEMaterial;
 // --- NEW IMPORT ---
 import me.perch.elevator.events.ElevatorAttemptEvent;
 // ------------------
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -35,6 +33,7 @@ import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
 
 public class Events implements Listener {
+    private static final boolean NOT_LEGACY_1_8 = !Bukkit.getVersion().contains("1.8");
     public static final Map<Player, Cooldown> elevationCooldown = new HashMap<>();
     private final ElevatorPlugin elevatorPlugin;
 
@@ -53,43 +52,59 @@ public class Events implements Listener {
 
     @EventHandler
     public void onPlayerMove(PlayerMoveEvent event) {
+        if (!event.hasChangedPosition()) {
+            return;
+        }
+        Location rawFrom = event.getFrom();
+        Location rawTo = event.getTo();
+        if (rawTo == null) {
+            return;
+        }
+
         Player player = event.getPlayer();
 
         if (player.getNoDamageTicks() > 0) {
             return;
         }
 
-        if (player.getGameMode().equals(GameMode.SPECTATOR)) {
+        if (player.getGameMode() == GameMode.SPECTATOR) {
             if (Variables.getInstance().isBossBarEnabled()) {
                 PlayerData.getOptionalPlayerData(player).flatMap(PlayerData::getElevatorBossBar).ifPresent(ElevatorBossBar::hide);
             }
             return;
         }
 
-        String worldCurrent = player.getWorld().getName();
         List<String> worldList = Variables.getInstance().getEnabledWorlds();
-        if (!worldList.isEmpty() && !worldList.contains(worldCurrent)) {
+        if (!worldList.isEmpty() && !worldList.contains(player.getWorld().getName())) {
             return;
         }
 
-        Location fromLoc = this.loc4Decimals(event.getFrom());
-        Location toLoc = this.loc4Decimals(event.getTo());
-        if (fromLoc == null || toLoc == null) {
-            return;
-        }
+        double fromY = round4(rawFrom.getY());
+        double toY = round4(rawTo.getY());
+        int fromBlockX = rawFrom.getBlockX();
+        int fromBlockY = (int) Math.floor(fromY);
+        int fromBlockZ = rawFrom.getBlockZ();
+        int toBlockX = rawTo.getBlockX();
+        int toBlockY = (int) Math.floor(toY);
+        int toBlockZ = rawTo.getBlockZ();
 
-        boolean specialBlock = Arrays.asList(0.8125D, 0.875D).contains(fromLoc.getY() - (double)fromLoc.getBlockY())
-                && fromLoc.getBlockX() == toLoc.getBlockX()
-                && fromLoc.getBlockZ() == toLoc.getBlockZ();
-        boolean movedBlock = fromLoc.getBlockX() != toLoc.getBlockX()
-                || (fromLoc.getBlockY() != toLoc.getBlockY() && Math.abs(fromLoc.getY() - toLoc.getY()) < 1.0D)
-                || fromLoc.getBlockZ() != toLoc.getBlockZ();
+        boolean movedBlock = fromBlockX != toBlockX
+                || (fromBlockY != toBlockY && Math.abs(fromY - toY) < 1.0D)
+                || fromBlockZ != toBlockZ;
         boolean updateBossBar = movedBlock && (Variables.getInstance().isBossBarEnabled() || Variables.getInstance().isAbEnabled());
-        boolean movingUp = toLoc.getY() > fromLoc.getY();
+        boolean movingUp = toY > fromY;
 
         if (!movingUp && !updateBossBar) {
             return;
         }
+
+        double fromFracY = fromY - (double) fromBlockY;
+        boolean specialBlock = (fromFracY == 0.8125D || fromFracY == 0.875D)
+                && fromBlockX == toBlockX
+                && fromBlockZ == toBlockZ;
+
+        Location fromLoc = this.loc4Decimals(rawFrom, fromY);
+        Location toLoc = this.loc4Decimals(rawTo, toY);
 
         PlayerData playerData = PlayerData.getPlayerData(player, true);
 
@@ -129,11 +144,7 @@ public class Events implements Listener {
             return;
         }
 
-        boolean isStepUp = Stream.of(0.0625D, 0.1875D, 0.375D, 0.5D, 0.75D, 0.8125D, 0.875D, 0.4375D)
-                .anyMatch((value) -> toLoc.getY() == (double)fromLoc.getBlockY() + value)
-                || Stream.of(0.5D, 0.375D, 0.1875D, 0.125D)
-                .anyMatch((value) -> toLoc.getY() == fromLoc.getY() + value);
-        if (isStepUp) {
+        if (isStepUp(fromBlockY, fromY, toY)) {
             return;
         }
 
@@ -223,8 +234,7 @@ public class Events implements Listener {
             }
         }
 
-        boolean isNonOccludingOffset = Stream.of(0.0625D, 0.1875D, 0.375D, 0.5D, 0.8125D, 0.875D, 0.4375D)
-                .anyMatch((value) -> loc.getY() == (double)loc.getBlockY() + value);
+        boolean isNonOccludingOffset = isNonOccludingOffset(loc.getY() - (double) loc.getBlockY());
         if ((isNonOccludingOffset || allowNonOccludingAnyY) && combinationData == null) {
             Block topBlock = targetBlock.getRelative(BlockFace.DOWN, specialBlock ? 1 : 0);
             Block botBlock = targetBlock.getRelative(BlockFace.DOWN, specialBlock ? 2 : 1);
@@ -232,7 +242,7 @@ public class Events implements Listener {
             type = ElevatorType.NON_OCCLUDING;
         }
 
-        if (!Bukkit.getVersion().contains("1.8") && combinationData != null && combinationData.getTopMaterial() == SEMaterial.END_GATEWAY) {
+        if (NOT_LEGACY_1_8 && combinationData != null && combinationData.getTopMaterial() == SEMaterial.END_GATEWAY) {
             type = ElevatorType.NON_OCCLUDING;
         }
 
@@ -262,7 +272,12 @@ public class Events implements Listener {
                                 playerData.setDelayed(false);
                                 return;
                             }
-                            boolean isOnElevator = player.getLocation().getBlockX() == this.current.getBlockX() && Arrays.asList(this.current.getBlockY(), this.current.getBlockY() - 1, this.current.getBlockY() + 1).contains(player.getLocation().getBlockY()) && player.getLocation().getBlockZ() == this.current.getBlockZ();
+                            Location pLoc = player.getLocation();
+                            int py = pLoc.getBlockY();
+                            int cy = this.current.getBlockY();
+                            boolean isOnElevator = pLoc.getBlockX() == this.current.getBlockX()
+                                    && (py == cy || py == cy - 1 || py == cy + 1)
+                                    && pLoc.getBlockZ() == this.current.getBlockZ();
                             if (!isOnElevator && Variables.getInstance().getDelay() != 0L) {
                                 this.cancel();
                                 playerData.setDelayed(false);
@@ -283,12 +298,44 @@ public class Events implements Listener {
         }
     }
 
+    private static double round4(double y) {
+        return Math.round(y * 10000.0) / 10000.0;
+    }
+
+    private static boolean isStepUp(int fromBlockY, double fromY, double toY) {
+        double base = (double) fromBlockY;
+        return toY == base + 0.0625D
+                || toY == base + 0.1875D
+                || toY == base + 0.375D
+                || toY == base + 0.5D
+                || toY == base + 0.75D
+                || toY == base + 0.8125D
+                || toY == base + 0.875D
+                || toY == base + 0.4375D
+                || toY == fromY + 0.5D
+                || toY == fromY + 0.375D
+                || toY == fromY + 0.1875D
+                || toY == fromY + 0.125D;
+    }
+
+    private static boolean isNonOccludingOffset(double frac) {
+        return frac == 0.0625D
+                || frac == 0.1875D
+                || frac == 0.375D
+                || frac == 0.5D
+                || frac == 0.8125D
+                || frac == 0.875D
+                || frac == 0.4375D;
+    }
+
     private Location loc4Decimals(Location location) {
         if (location == null) return null;
+        return loc4Decimals(location, round4(location.getY()));
+    }
+
+    private Location loc4Decimals(Location location, double roundedY) {
         Location clone = location.clone();
-        double y = clone.getY();
-        y = Math.round(y * 10000.0) / 10000.0;
-        clone.setY(y);
+        clone.setY(roundedY);
         return clone;
     }
 }
